@@ -1,0 +1,146 @@
+{
+  "version": 3,
+  "rules": [
+    {
+      "id": "pg-lock-timeout-missing",
+      "dialects": ["postgres"],
+      "scope": "file",
+      "absent": "\\bSET\\s+(LOCAL\\s+)?lock_timeout\\b",
+      "severity": "warning",
+      "hint": "Start the migration with SET lock_timeout = '5s' so a blocked ALTER fails fast instead of queueing all traffic behind it."
+    },
+    {
+      "id": "pg-index-not-concurrent",
+      "dialects": ["postgres"],
+      "scope": "statement",
+      "pattern": "^\\s*(CREATE\\s+(UNIQUE\\s+)?INDEX|DROP\\s+INDEX)\\b",
+      "unless": "\\bCONCURRENTLY\\b",
+      "severity": "blocker",
+      "hint": "Use CREATE/DROP INDEX CONCURRENTLY, outside a transaction block."
+    },
+    {
+      "id": "pg-add-column-volatile-default",
+      "dialects": ["postgres"],
+      "scope": "statement",
+      "pattern": "\\bADD\\s+(COLUMN\\s+)?.*\\bDEFAULT\\s+(now\\(\\)|current_timestamp|clock_timestamp\\(\\)|gen_random_uuid\\(\\)|uuid_generate_v4\\(\\)|random\\(\\))",
+      "severity": "blocker",
+      "hint": "A volatile default rewrites the table. Add the column without it, then backfill in batches."
+    },
+    {
+      "id": "pg-set-not-null",
+      "dialects": ["postgres"],
+      "scope": "statement",
+      "pattern": "\\bSET\\s+NOT\\s+NULL\\b",
+      "severity": "warning",
+      "hint": "Full-table scan under ACCESS EXCLUSIVE. Add a CHECK (col IS NOT NULL) NOT VALID constraint, VALIDATE it, then SET NOT NULL."
+    },
+    {
+      "id": "pg-constraint-not-valid-missing",
+      "dialects": ["postgres"],
+      "scope": "statement",
+      "pattern": "\\bADD\\s+CONSTRAINT\\b.*\\b(FOREIGN\\s+KEY|CHECK)\\b",
+      "unless": "\\bNOT\\s+VALID\\b",
+      "severity": "warning",
+      "hint": "Add the constraint NOT VALID, then VALIDATE CONSTRAINT in a separate statement."
+    },
+    {
+      "id": "pg-alter-column-type",
+      "dialects": ["postgres"],
+      "scope": "statement",
+      "pattern": "\\bALTER\\s+COLUMN\\s+\\S+\\s+(SET\\s+DATA\\s+)?TYPE\\b",
+      "severity": "warning",
+      "hint": "Most type changes rewrite the table and its indexes. Use expand/contract on large tables."
+    },
+    {
+      "id": "pg-rename",
+      "dialects": ["postgres"],
+      "scope": "statement",
+      "pattern": "\\bRENAME\\s+(COLUMN\\s+)?\\S+\\s+TO\\b|\\bRENAME\\s+TO\\b",
+      "severity": "blocker",
+      "hint": "Breaks the app version still running during deploy. Use expand/contract."
+    },
+    {
+      "id": "pg-drop-column",
+      "dialects": ["postgres"],
+      "scope": "statement",
+      "pattern": "\\bDROP\\s+COLUMN\\b",
+      "severity": "blocker",
+      "hint": "Only drop after a full deploy in which no code reads the column."
+    },
+    {
+      "id": "pg-drop-table",
+      "dialects": ["postgres"],
+      "scope": "statement",
+      "pattern": "^\\s*DROP\\s+TABLE\\b",
+      "severity": "blocker",
+      "hint": "Irreversible. Confirm no code references it and a backup exists."
+    },
+    {
+      "id": "pg-unbatched-update",
+      "dialects": ["postgres"],
+      "scope": "statement",
+      "pattern": "^\\s*(UPDATE\\b|DELETE\\s+FROM\\b)",
+      "unless": "\\bWHERE\\b",
+      "severity": "warning",
+      "hint": "Unbounded backfill in the migration transaction. Batch it in a separate job."
+    },
+    {
+      "id": "mysql-metadata-lock",
+      "dialects": ["mysql"],
+      "scope": "file",
+      "absent": "\\block_wait_timeout\\b",
+      "severity": "warning",
+      "hint": "Set SESSION lock_wait_timeout = 5 so a metadata-lock wait fails fast."
+    },
+    {
+      "id": "mysql-algorithm-unspecified",
+      "dialects": ["mysql"],
+      "scope": "statement",
+      "pattern": "^\\s*ALTER\\s+TABLE\\b",
+      "unless": "\\bALGORITHM\\s*=",
+      "severity": "warning",
+      "hint": "State ALGORITHM=INSTANT or ALGORITHM=INPLACE, LOCK=NONE so MySQL refuses a silent table copy."
+    },
+    {
+      "id": "mysql-copy-algorithm",
+      "dialects": ["mysql"],
+      "scope": "statement",
+      "pattern": "\\bALGORITHM\\s*=\\s*COPY\\b|\\bMODIFY\\s+(COLUMN\\s+)?\\S+\\s+\\S+",
+      "severity": "warning",
+      "hint": "Table copy blocks writes. On large tables use gh-ost or pt-online-schema-change."
+    },
+    {
+      "id": "mysql-rename",
+      "dialects": ["mysql"],
+      "scope": "statement",
+      "pattern": "\\bRENAME\\s+(COLUMN\\s+)?\\S+\\s+TO\\b|^\\s*RENAME\\s+TABLE\\b",
+      "severity": "blocker",
+      "hint": "Breaks the app version still running during deploy. Use expand/contract."
+    },
+    {
+      "id": "mysql-drop-column",
+      "dialects": ["mysql"],
+      "scope": "statement",
+      "pattern": "\\bDROP\\s+(COLUMN\\s+)?(?!INDEX\\b|KEY\\b|FOREIGN\\b|PRIMARY\\b|CONSTRAINT\\b|CHECK\\b)\\S+\\s*(,|$)",
+      "severity": "blocker",
+      "hint": "Only drop after a full deploy in which no code reads the column."
+    },
+    {
+      "id": "mysql-drop-table",
+      "dialects": ["mysql"],
+      "scope": "statement",
+      "pattern": "^\\s*DROP\\s+TABLE\\b",
+      "severity": "blocker",
+      "hint": "Irreversible. Confirm no code references it and a backup exists."
+    },
+    {
+      "id": "mysql-unbatched-update",
+      "dialects": ["mysql"],
+      "scope": "statement",
+      "pattern": "^\\s*(UPDATE\\b|DELETE\\s+FROM\\b)",
+      "unless": "\\bWHERE\\b",
+      "severity": "warning",
+      "hint": "Unbounded backfill in the migration. Batch it and watch replication lag."
+    }
+  ]
+}

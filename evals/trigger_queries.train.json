@@ -1,0 +1,14 @@
+[
+  {"query": "ok so I wrote `ALTER TABLE users ADD COLUMN last_login_at timestamptz DEFAULT now()` -- can I just run this on prod at lunch or do I need a maint window?", "should_trigger": true},
+  {"query": "here's my alembic upgrade(): op.add_column('orders', sa.Column('region', sa.String(8), nullable=False, server_default='us')) then op.create_index('ix_orders_region', 'orders', ['region']). orders is ~400M rows. anything I should worry abt?", "should_trigger": true},
+  {"query": "Django makemigrations generated a RenameField for Customer.email -> email_address. We do rolling deploys on k8s. Is merging this going to cause errors?", "should_trigger": true},
+  {"query": "Will `CREATE UNIQUE INDEX idx_email ON accounts(email);` block writes?", "should_trigger": true},
+  {"query": "last time someone added a NOT NULL column we had a 20 min outage on checkout. I'm about to do ALTER TABLE carts ALTER COLUMN currency SET NOT NULL. how do I not be that person", "should_trigger": true},
+  {"query": "need a second pair of eyes on V42__drop_legacy_columns.sql (flyway) before tonight's release: ALTER TABLE shipments DROP COLUMN legacy_tracking_no;", "should_trigger": true},
+  {"query": "write a SQL query that returns the top 10 customers by lifetime order value, joining orders and customers", "should_trigger": false},
+  {"query": "this query takes 9 seconds: SELECT * FROM orders WHERE created_at > now() - interval '7 days' ORDER BY total DESC; how do I speed it up?", "should_trigger": false},
+  {"query": "In Django, how do I use select_related across two foreign keys to avoid N+1 queries on the order detail page?", "should_trigger": false},
+  {"query": "Write release notes for v2.3.0 from these merged PRs: #812 add dark mode, #815 fix CSV export encoding, #820 bump eslint to 9", "should_trigger": false},
+  {"query": "Write a commit message for my change that adds an index on orders.customer_id", "should_trigger": false},
+  {"query": "How do I set up Alembic in a new FastAPI project so `alembic revision --autogenerate` picks up my SQLAlchemy models?", "should_trigger": false}
+]

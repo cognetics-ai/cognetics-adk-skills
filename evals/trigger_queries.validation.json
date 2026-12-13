@@ -1,0 +1,10 @@
+[
+  {"query": "Our DBA is OOO this week. PR 4411 adds a foreign key from payments.invoice_id to invoices.id on Postgres 15. Can you sanity check it before I hit merge?", "should_trigger": true},
+  {"query": "rails migration: change_column :line_items, :price, :decimal, precision: 12, scale: 4 -- mysql 8, table is big. zero downtime possible?", "should_trigger": true},
+  {"query": "prisma migrate generated SQL that changes `status String` to an enum on the subscriptions table. it's in tomorrow's deploy pipeline, what could go wrong in prod", "should_trigger": true},
+  {"query": "Is it ok to backfill with UPDATE orders SET region = 'us' WHERE region IS NULL in the same migration that adds the column?", "should_trigger": true},
+  {"query": "I'm designing the schema for a new multi-tenant invoicing service. Should tenant_id be part of every primary key?", "should_trigger": false},
+  {"query": "explain the difference between a clustered and a non-clustered index, I have an interview tomorrow", "should_trigger": false},
+  {"query": "our postgres replica lag spiked to 40s last night around 2am, how do I find which queries caused it?", "should_trigger": false},
+  {"query": "convert this MySQL statement to Postgres syntax: CREATE TABLE t (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50))", "should_trigger": false}
+]

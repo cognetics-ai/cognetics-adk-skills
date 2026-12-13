@@ -1,0 +1,1 @@
+Use this skill to check SQL migrations and DDL statements (ALTER TABLE, CREATE INDEX, ADD COLUMN, DROP, RENAME) for locking and downtime problems in PostgreSQL and MySQL.
