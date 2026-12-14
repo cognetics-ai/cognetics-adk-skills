@@ -101,3 +101,10 @@ exit code 2 means bad input, and stderr says what to fix.
   operations are metadata-only.
 
 Never approve a migration you could not lint or whose engine you do not know.
+
+## When another skill is also in play
+
+If the user also wants release notes, a changelog or an announcement, finish
+this review first and give your verdict, then hand over: a BLOCK means the
+change does not ship, and an APPROVE WITH CONDITIONS becomes a "before you
+upgrade" note for operators. Never soften a verdict to fit the announcement.

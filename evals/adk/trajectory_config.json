@@ -1,0 +1,18 @@
+{
+  "criteria": {
+    "tool_trajectory_avg_score": {
+      "threshold": 1.0,
+      "match_type": "IN_ORDER",
+      "ignore_args": true
+    },
+    "rubric_based_tool_use_quality_v1": {
+      "threshold": 0.8,
+      "judge_model_options": {"judge_model": "gemini-3.6-flash", "num_samples": 1},
+      "rubrics": [
+        {"rubric_id": "loads_skill_first", "rubric_content": {"text_property": "The agent calls load_skill for a skill before calling run_skill_script or load_skill_resource for that skill."}},
+        {"rubric_id": "engine_reference_only", "rubric_content": {"text_property": "For a PostgreSQL migration the agent reads references/postgres.md and does not read references/mysql.md."}},
+        {"rubric_id": "sql_passed_to_linter", "rubric_content": {"text_property": "When the agent runs scripts/lint_migration.py it passes the migration SQL text in the 'sql' argument and sets 'dialect' to the engine."}}
+      ]
+    }
+  }
+}

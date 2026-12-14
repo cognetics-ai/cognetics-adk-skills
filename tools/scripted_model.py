@@ -16,10 +16,13 @@ from google.genai import types
 
 
 class ScriptedModel(BaseLlm):
-  """Answers request N with `script[N]` and records every request."""
+  """Answers request N with `script[N]` and records every request.
+
+  A step is one Part, or a list of Parts for parallel function calls.
+  """
 
   model: str = "scripted"
-  script: list[types.Part]
+  script: list[types.Part | list[types.Part]]
   requests: list[LlmRequest] = []
 
   async def generate_content_async(
@@ -27,9 +30,11 @@ class ScriptedModel(BaseLlm):
   ) -> AsyncGenerator[LlmResponse, None]:
     step = len(self.requests)
     self.requests.append(llm_request.model_copy(deep=True))
-    part = (
+    parts = (
         self.script[step]
         if step < len(self.script)
         else types.Part.from_text(text="(script exhausted)")
     )
-    yield LlmResponse(content=types.Content(role="model", parts=[part]))
+    if not isinstance(parts, list):
+      parts = [parts]
+    yield LlmResponse(content=types.Content(role="model", parts=parts))

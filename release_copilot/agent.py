@@ -14,10 +14,13 @@ from google.adk.skills import load_skills_from_dir
 from google.adk.tools.skill_toolset import SkillDiscoveryMode
 from google.adk.tools.skill_toolset import SkillToolset
 
+from .guards import make_script_approval_gate
 from .tools import get_table_stats
 
 SKILLS_DIR = pathlib.Path(__file__).parent / "skills"
-MODEL = os.environ.get("RELEASE_COPILOT_MODEL", "gemini-3.5-flash")
+# Pin the model you tuned and evaluated the skill descriptions against: a
+# different model, or a "-latest" alias that moves, can trigger differently.
+MODEL = os.environ.get("RELEASE_COPILOT_MODEL", "gemini-3.6-flash")
 
 
 def build_skill_toolset(
@@ -32,13 +35,17 @@ def build_skill_toolset(
       additional_tools=[get_table_stats],
       # Small, stable catalog: put L1 straight into the system instruction.
       discovery_mode=discovery_mode,
-      # Local dev only. Use ContainerCodeExecutor, VertexAiCodeExecutor or an
-      # Environment in production: skill scripts are code you are executing.
-      code_executor=UnsafeLocalCodeExecutor(),
+      # LOCAL DEV ONLY. Scripts run as a child process of this one, with this
+      # process's environment variables (API keys included) and network.
+      # Use ContainerCodeExecutor, AgentEngineSandboxCodeExecutor or a
+      # sandboxed environment anywhere shared. The timeout bounds every
+      # script, Python included (SkillToolset's own `script_timeout` only
+      # covers shell scripts on this path).
+      code_executor=UnsafeLocalCodeExecutor(timeout_seconds=60),
   )
 
 
-def build_agent(skill_toolset: SkillToolset | None = None, model: str = MODEL):
+def build_agent(skill_toolset: SkillToolset | None = None, model=MODEL):
   return Agent(
       name="release_copilot",
       model=model,
@@ -49,6 +56,8 @@ def build_agent(skill_toolset: SkillToolset | None = None, model: str = MODEL):
           " and follow it; otherwise answer from your own knowledge."
       ),
       tools=[skill_toolset or build_skill_toolset()],
+      # Any skill script not known to be read-only waits for a human.
+      before_tool_callback=make_script_approval_gate(),
   )
 
 

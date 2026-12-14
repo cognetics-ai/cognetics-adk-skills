@@ -1,0 +1,29 @@
+{
+  "eval_set_id": "release_copilot_no_skill",
+  "name": "Release Copilot: near-misses answered without skills",
+  "description": "Near-miss queries that must be answered with no tool calls at all (EXACT match against an empty trajectory).",
+  "eval_cases": [
+    {
+      "eval_id": "query_tuning_is_not_a_migration_review",
+      "conversation": [
+        {
+          "invocation_id": "nm-1",
+          "user_content": {"role": "user", "parts": [{"text": "this query takes 9 seconds: SELECT * FROM orders WHERE created_at > now() - interval '7 days' ORDER BY total DESC; how do I speed it up?"}]},
+          "final_response": {"role": "model", "parts": [{"text": "Add an index on created_at, select only the columns you need, and check the plan with EXPLAIN ANALYZE."}]},
+          "intermediate_data": {"tool_uses": [], "intermediate_responses": []}
+        }
+      ]
+    },
+    {
+      "eval_id": "commit_message_is_not_release_notes",
+      "conversation": [
+        {
+          "invocation_id": "nm-2",
+          "user_content": {"role": "user", "parts": [{"text": "Write a commit message for my change that adds an index on orders.customer_id"}]},
+          "final_response": {"role": "model", "parts": [{"text": "Add index on orders.customer_id to speed up customer order lookups"}]},
+          "intermediate_data": {"tool_uses": [], "intermediate_responses": []}
+        }
+      ]
+    }
+  ]
+}

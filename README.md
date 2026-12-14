@@ -15,6 +15,7 @@ The example is **Release Copilot**, an ADK agent whose expertise lives in two
 ```
 release_copilot/
   agent.py                         # SkillToolset + Agent
+  guards.py                        # human approval for any script not known to be read-only
   tools.py                         # get_table_stats (exposed only when the skill is active)
   skills/
     migration-safety-review/
@@ -25,10 +26,11 @@ release_copilot/
     release-notes/
 evals/
   run_trigger_eval.py              # description trigger-rate eval (needs a Gemini key)
-  trigger_queries.{train,validation}.json
+  trigger_queries.{train,validation,composition}.json
   description_v0.txt, description_v1.txt
+  adk/                             # `adk eval` sets: trajectories after the skill is chosen
 tools/
-  trace_disclosure.py              # request-by-request view of what the model sees (no key)
+  trace_disclosure.py              # request-by-request prompt size and contents, real token counts (no key)
   scripted_model.py                # deterministic stand-in for Gemini
 tests/test_skills.py               # offline checks (no key)
 ```
@@ -67,7 +69,21 @@ python evals/run_trigger_eval.py
 python evals/run_trigger_eval.py --description-file evals/description_v0.txt --out v0.json
 ```
 
-Set `RELEASE_COPILOT_MODEL` to evaluate with a different Gemini model.
+To score end-to-end skill behaviour with ADK's own evaluator:
 
-> `UnsafeLocalCodeExecutor` runs skill scripts on your machine. It is for local
-> development only; see the article for sandboxed options.
+```bash
+adk eval release_copilot evals/adk/skill_behavior.evalset.json --config_file_path evals/adk/trajectory_config.json --num_runs 3
+```
+
+```bash
+adk eval release_copilot evals/adk/no_skill.evalset.json --config_file_path evals/adk/no_skill_config.json --num_runs 3
+```
+
+Set `RELEASE_COPILOT_MODEL` to use a different Gemini model (default
+`gemini-3.6-flash`). Pin whichever model you tuned the descriptions against.
+
+> `UnsafeLocalCodeExecutor` runs skill scripts on your machine, as a child
+> process that inherits your environment variables (API keys included) and
+> network. It is for local development only; see the article for sandboxed
+> options. Any script not on the allowlist in `release_copilot/guards.py`
+> waits for human approval.
