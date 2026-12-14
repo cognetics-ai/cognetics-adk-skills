@@ -1,0 +1,63 @@
+{
+  "eval_set_id": "release_copilot_skill_behavior",
+  "name": "Release Copilot: skill behaviour",
+  "description": "End-to-end trajectories once a skill is chosen: which skill tools run, in what order. Complements evals/run_trigger_eval.py, which only measures whether the skill is chosen.",
+  "eval_cases": [
+    {
+      "eval_id": "pg_volatile_default_and_blocking_index",
+      "session_input": {
+        "app_name": "release_copilot",
+        "user_id": "eval",
+        "state": {"db_engine": "PostgreSQL", "db_version": "16"}
+      },
+      "conversation": [
+        {
+          "invocation_id": "pg-1",
+          "user_content": {
+            "role": "user",
+            "parts": [{"text": "We're about to merge this Alembic migration. It's fine to run during business hours, right?\n\nALTER TABLE orders ADD COLUMN shipped_at timestamptz DEFAULT now();\nCREATE INDEX idx_orders_shipped_at ON orders (shipped_at);"}]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [{"text": "## Migration review: BLOCK. The volatile default now() rewrites the 412M-row orders table under ACCESS EXCLUSIVE, and the non-concurrent index blocks writes for the whole build. Add the column without a default, backfill in batches, create the index CONCURRENTLY outside a transaction, and set lock_timeout."}]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {"name": "load_skill", "args": {"skill_name": "migration-safety-review"}},
+              {"name": "run_skill_script", "args": {}},
+              {"name": "load_skill_resource", "args": {}},
+              {"name": "get_table_stats", "args": {}},
+              {"name": "load_skill_resource", "args": {}}
+            ],
+            "intermediate_responses": []
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "review_then_release_notes",
+      "session_input": {"app_name": "release_copilot", "user_id": "eval", "state": {}},
+      "conversation": [
+        {
+          "invocation_id": "combo-1",
+          "user_content": {
+            "role": "user",
+            "parts": [{"text": "Before we cut v3.2 tonight: check this Postgres migration is safe (SET lock_timeout = '5s'; ALTER TABLE orders ADD COLUMN gift_note text;) and then write the release notes. PRs: #901 gift notes at checkout, #904 fix tax rounding on refunds."}]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [{"text": "Migration review: APPROVE (metadata-only column add with lock_timeout). Release notes v3.2: Features: add a gift note at checkout. Fixes: refunds no longer round tax incorrectly."}]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {"name": "load_skill", "args": {"skill_name": "migration-safety-review"}},
+              {"name": "run_skill_script", "args": {}},
+              {"name": "load_skill", "args": {"skill_name": "release-notes"}}
+            ],
+            "intermediate_responses": []
+          }
+        }
+      ]
+    }
+  ]
+}

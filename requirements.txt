@@ -1,2 +1,4 @@
 google-adk==2.16.1
+# Real Gemini token counts in tools/trace_disclosure.py (falls back to an estimate without it).
+google-genai[local-tokenizer]
 pytest>=8

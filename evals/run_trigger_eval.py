@@ -5,8 +5,15 @@ labelled should/should-not queries, several runs per query, a trigger-rate
 threshold, and a fixed train/validation split.
 
 Each run is a fresh session on the real agent. The run stops as soon as the
-outcome is known (the model calls `load_skill`, or answers without it), so a
-run usually costs one or two model calls and never executes the skill.
+outcome is known (the model calls `load_skill` for the skill, answers without
+it, or runs out of call budget), so a run usually costs one or two model calls
+and never executes the skill. Parallel `load_skill` calls in one response are
+all counted.
+
+A third split, composition, holds queries that need two skills in one turn
+(review a migration AND write its release notes). Those runs continue past the
+first load until every expected skill is loaded, so the first skill's tools do
+run.
 
   export GOOGLE_API_KEY=...            # or Vertex AI env vars
   python evals/run_trigger_eval.py                          # current SKILL.md
@@ -24,6 +31,7 @@ import pathlib
 import sys
 from typing import Callable
 
+from google.adk.agents.invocation_context import LlmCallsLimitExceededError
 from google.adk.agents.run_config import RunConfig
 from google.adk.runners import InMemoryRunner
 from google.adk.skills import Frontmatter
@@ -49,6 +57,7 @@ class QueryResult:
   should_trigger: bool
   triggers: int
   runs: int
+  expected_skills: list[str]
 
   @property
   def trigger_rate(self) -> float:
@@ -79,8 +88,19 @@ def skills_with_description(skill_name: str, description: str | None):
   return out
 
 
-async def triggered_once(runner: InMemoryRunner, query: str, skill: str) -> bool:
-  """True if the agent loads `skill` before it answers or loads another."""
+async def skills_loaded(
+    runner: InMemoryRunner,
+    query: str,
+    stop_when: set[str],
+    max_llm_calls: int = 4,
+) -> set[str]:
+  """Runs one fresh turn and returns the skills the agent loaded in it.
+
+  Stops as soon as every skill in `stop_when` is loaded (the decision is made,
+  so nothing more needs to run), when the agent answers, or when it reaches
+  `max_llm_calls`. Running out of budget is a legitimate outcome: the agent
+  did not load the skill within it.
+  """
   session = await runner.session_service.create_session(
       app_name=runner.app_name, user_id="eval"
   )
@@ -88,25 +108,36 @@ async def triggered_once(runner: InMemoryRunner, query: str, skill: str) -> bool
       user_id="eval",
       session_id=session.id,
       new_message=types.Content(role="user", parts=[types.Part(text=query)]),
-      # list_skills (lazy mode) + load_skill + one spare.
-      run_config=RunConfig(max_llm_calls=3),
+      run_config=RunConfig(max_llm_calls=max_llm_calls),
   )
+  loaded: set[str] = set()
   try:
     async for event in events:
       # ADK reports a failed model call (no key, quota, safety) as an event
       # with error_code set that also counts as a final response. Without
       # this check it would be scored as "answered without the skill".
+      if event.error_code == LlmCallsLimitExceededError.__name__:
+        return loaded  # out of budget: whatever loaded so far is the answer
       if event.error_code:
         raise RuntimeError(f"{event.error_code}: {event.error_message}")
+      # One response can carry several parallel calls: read all of them.
       for call in event.get_function_calls():
         if call.name == "load_skill":
-          # Stop here: the decision is made, nothing needs to execute.
-          return (call.args or {}).get("skill_name") == skill
-      if event.is_final_response():
-        return False
-    return False
+          loaded.add(str((call.args or {}).get("skill_name")))
+      if stop_when <= loaded or event.is_final_response():
+        return loaded
+  except LlmCallsLimitExceededError:  # some paths raise instead of yielding
+    return loaded
   finally:
     await events.aclose()
+  return loaded
+
+
+async def triggered_once(
+    runner: InMemoryRunner, query: str, skill: str, max_llm_calls: int = 4
+) -> bool:
+  """True if the agent loads `skill` in this turn, within the call budget."""
+  return skill in await skills_loaded(runner, query, {skill}, max_llm_calls)
 
 
 async def evaluate(
@@ -115,21 +146,37 @@ async def evaluate(
     skill: str,
     runs: int,
     concurrency: int,
+    max_llm_calls: int,
 ) -> list[QueryResult]:
+  """Scores each query over `runs` fresh sessions.
+
+  A query is either {"query", "should_trigger"} (about `skill` alone) or
+  {"query", "expected_skills": [...]} (composition: all must load).
+  """
   sem = asyncio.Semaphore(concurrency)
   runner = make_runner()
 
-  async def one(query: str) -> bool:
+  async def one(query: str, expected: set[str]) -> bool:
     # A crashed run (bad key, quota) is not a "did not trigger": let it raise
     # rather than quietly dragging the pass rate down.
     async with sem:
-      return await triggered_once(runner, query, skill)
+      loaded = await skills_loaded(runner, query, expected, max_llm_calls)
+      return expected <= loaded
 
   results = []
   for q in queries:
-    hits = await asyncio.gather(*(one(q["query"]) for _ in range(runs)))
+    expected = set(q.get("expected_skills") or [skill])
+    hits = await asyncio.gather(
+        *(one(q["query"], expected) for _ in range(runs))
+    )
     results.append(
-        QueryResult(q["query"], q["should_trigger"], sum(hits), runs)
+        QueryResult(
+            query=q["query"],
+            should_trigger=q.get("should_trigger", True),
+            triggers=sum(hits),
+            runs=runs,
+            expected_skills=sorted(expected),
+        )
     )
   return results
 
@@ -142,6 +189,8 @@ def report(name: str, results: list[QueryResult], threshold: float) -> dict:
   for r in results:
     mark = "PASS" if r.passed(threshold) else "FAIL"
     want = "should   " if r.should_trigger else "shouldn't"
+    if r.expected_skills != [DEFAULT_SKILL] and r.should_trigger:
+      want = "+".join(r.expected_skills)
     print(f"  {mark}  {want} {r.trigger_rate:4.0%}  {r.query[:90]}")
   return {
       "pass_rate": len(passed) / len(results),
@@ -160,11 +209,16 @@ def main() -> None:
                  default=HERE / "trigger_queries.train.json")
   p.add_argument("--validation", type=pathlib.Path,
                  default=HERE / "trigger_queries.validation.json")
+  p.add_argument("--composition", type=pathlib.Path,
+                 default=HERE / "trigger_queries.composition.json",
+                 help="Queries that need several skills; skip with ''.")
   p.add_argument("--runs", type=int, default=3)
   p.add_argument("--threshold", type=float, default=0.5)
   p.add_argument("--mode", choices=["eager", "lazy"], default="eager")
   p.add_argument("--model", default=MODEL)
   p.add_argument("--concurrency", type=int, default=4)
+  p.add_argument("--max-llm-calls", type=int, default=4,
+                 help="Budget per run for train/validation (composition x3).")
   p.add_argument("--out", type=pathlib.Path)
   args = p.parse_args()
 
@@ -184,10 +238,17 @@ def main() -> None:
     return InMemoryRunner(agent=agent, app_name="trigger_eval")
 
   out = {"description": current, "mode": args.mode, "runs": args.runs}
-  for name, path in (("train", args.train), ("validation", args.validation)):
+  splits = [("train", args.train, args.max_llm_calls),
+            ("validation", args.validation, args.max_llm_calls)]
+  if args.composition and str(args.composition):
+    # Composition runs go past the first load, so the first skill's tools
+    # (scripts included) really execute. Give them a bigger budget.
+    splits.append(("composition", args.composition, args.max_llm_calls * 3))
+  for name, path, budget in splits:
     queries = json.loads(path.read_text(encoding="utf-8"))
     results = asyncio.run(
-        evaluate(queries, make_runner, args.skill, args.runs, args.concurrency)
+        evaluate(queries, make_runner, args.skill, args.runs,
+                 args.concurrency, budget)
     )
     out[name] = report(name, results, args.threshold)
 

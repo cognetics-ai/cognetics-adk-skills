@@ -64,9 +64,56 @@ SCRIPT: list[types.Part] = [
 ]
 
 
-def _tokens(text: str) -> int:
-  """Rough token estimate (4 chars per token) - good enough to compare."""
-  return max(1, len(text) // 4)
+GEMINI_3_CACHE_MIN = 4096  # ADK ContextCacheConfig docs: Gemini 3 minimum
+
+
+class TokenCounter:
+  """Real Gemini 3 token counts when the SDK's local tokenizer is installed.
+
+  `pip install "google-genai[local-tokenizer]"`. The local tokenizer for
+  Gemini 3 needs no API key. Falls back to a 4-chars-per-token estimate,
+  and says so. For exact per-model numbers use client.models.count_tokens.
+  """
+
+  def __init__(self, model: str = "gemini-3-flash-preview"):
+    self.method = "estimate (4 chars/token)"
+    self._tok = None
+    try:
+      import warnings
+
+      from google.genai import local_tokenizer
+
+      warnings.filterwarnings("ignore", module="google.genai.local_tokenizer")
+      self._tok = local_tokenizer.LocalTokenizer(model_name=model)
+      self.method = f"google-genai local tokenizer ({model})"
+    except Exception:  # missing sentencepiece, offline, ...
+      pass
+
+  def text(self, text: str) -> int:
+    if not text:
+      return 0
+    if self._tok is None:
+      return max(1, len(text) // 4)
+    return self._tok.count_tokens(text).total_tokens
+
+  def request(self, req: LlmRequest) -> int:
+    """Whole prompt: system instruction + tool declarations + history."""
+    if self._tok is None:
+      tools = json.dumps(
+          [t.model_dump(exclude_none=True) for t in req.config.tools or []]
+      )
+      return self.text(
+          (req.config.system_instruction or "")
+          + tools
+          + "".join(c.model_dump_json() for c in req.contents)
+      )
+    return self._tok.count_tokens(
+        req.contents,
+        config=types.CountTokensConfig(
+            system_instruction=req.config.system_instruction,
+            tools=req.config.tools,
+        ),
+    ).total_tokens
 
 
 def _last_tool_response(req: LlmRequest) -> tuple[str, str]:
@@ -80,6 +127,7 @@ def _last_tool_response(req: LlmRequest) -> tuple[str, str]:
 
 
 async def main(dump: pathlib.Path | None) -> None:
+  count = TokenCounter()
   model = ScriptedModel(script=SCRIPT)
   agent = build_agent(model=model)
   runner = InMemoryRunner(agent=agent, app_name="trace")
@@ -98,29 +146,63 @@ async def main(dump: pathlib.Path | None) -> None:
   ):
     pass
 
+  print(f"token counts: {count.method}\n")
   print(
-      f"{'#':>2}  {'tools declared to the model':<66} {'sys tok':>7} "
-      f"{'new content (tokens)':<40}"
+      f"{'#':>2}  {'skill tools declared':<24} {'prompt':>7}  "
+      f"{'new content (tokens)'}"
   )
   for i, req in enumerate(model.requests, start=1):
-    tools = sorted(req.tools_dict)
-    sys_text = req.config.system_instruction or ""
+    extra = sorted(
+        t for t in req.tools_dict
+        if t not in ("load_skill", "load_skill_resource", "run_skill_script",
+                     "list_skills")
+    )
     name, body = _last_tool_response(req)
+    total = count.request(req)
+    flag = "  <- over Gemini 3 cache minimum" if total >= GEMINI_3_CACHE_MIN else ""
     print(
-        f"{i:>2}  {', '.join(tools):<66} {_tokens(sys_text):>7} "
-        f"{name} ({_tokens(body) if body else '-'})"
+        f"{i:>2}  {'core' + (' + ' + ', '.join(extra) if extra else ''):<24} "
+        f"{total:>7}  {name} ({count.text(body) if body else '-'}){flag}"
     )
     if dump:
       dump.mkdir(parents=True, exist_ok=True)
       (dump / f"request_{i:02d}.txt").write_text(
           "=== SYSTEM INSTRUCTION ===\n"
-          + sys_text
+          + (req.config.system_instruction or "")
           + "\n\n=== TOOLS ===\n"
-          + "\n".join(tools)
+          + "\n".join(sorted(req.tools_dict))
           + "\n\n=== LAST CONTENT ===\n"
           + (body or str(req.contents[-1].parts)),
           encoding="utf-8",
       )
+
+  # What each tier costs on its own.
+  from google.adk.skills import load_skills_from_dir
+  from google.adk.skills.prompt import format_skills_as_xml
+  from google.adk.tools.skill_toolset import _build_skill_system_instruction
+
+  from release_copilot.agent import SKILLS_DIR
+
+  skills = load_skills_from_dir(SKILLS_DIR)
+  core = {"load_skill", "load_skill_resource", "run_skill_script"}
+  print("\nper-tier cost:")
+  row = lambda label, n: print(f"  {label:<44}{n:>6}")
+  row("skills preamble (EAGER)", count.text(
+      _build_skill_system_instruction(allowed_tools=core)))
+  row("skills preamble (LAZY)", count.text(
+      _build_skill_system_instruction(allowed_tools=core | {"list_skills"})))
+  row(f"catalog XML, {len(skills)} skills", count.text(format_skills_as_xml(skills)))
+  for sk in skills:
+    row(f"{sk.name}: description", count.text(sk.description))
+    row(f"{sk.name}: SKILL.md body", count.text(sk.instructions))
+    res = sk.resources
+    for kind, names, get in (
+        ("references", res.list_references(), res.get_reference),
+        ("assets", res.list_assets(), res.get_asset),
+        ("scripts", res.list_scripts(), lambda n: res.get_script(n).src),
+    ):
+      for n in sorted(names):
+        row(f"  {kind}/{n}", count.text(get(n)))
 
   state = (
       await runner.session_service.get_session(

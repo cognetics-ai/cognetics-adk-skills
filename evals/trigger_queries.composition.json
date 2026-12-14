@@ -1,0 +1,5 @@
+[
+  {"query": "Before we cut v3.2 tonight: can you check this migration is safe (ALTER TABLE orders ADD COLUMN gift_note text; CREATE INDEX CONCURRENTLY idx_orders_gift ON orders (gift_note);) and then write the release notes? PRs: #901 gift notes at checkout, #904 fix tax rounding on refunds", "expected_skills": ["migration-safety-review", "release-notes"]},
+  {"query": "draft the changelog for 4.0.0. it includes migration 0087 which renames users.email to users.email_address -- flag anything risky about shipping that before we announce it", "expected_skills": ["migration-safety-review", "release-notes"]},
+  {"query": "We're shipping PR 1203 on Friday: it adds a NOT NULL `currency` column to carts (Rails add_column with default 'USD'). Is the migration OK on our 9M-row carts table, and can you write the customer-facing note for the release?", "expected_skills": ["migration-safety-review", "release-notes"]}
+]

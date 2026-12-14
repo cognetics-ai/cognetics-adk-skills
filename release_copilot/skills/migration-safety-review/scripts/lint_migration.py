@@ -104,6 +104,8 @@ def main(argv: list[str] | None = None) -> None:
   parser = argparse.ArgumentParser(
       description="Heuristic safety linter for SQL schema migrations.",
       epilog="Exit codes: 0 = lint ran, 2 = bad input.",
+      # The caller is a model: don't let "--sq" silently mean "--sql".
+      allow_abbrev=False,
   )
   parser.add_argument("--dialect", choices=DIALECTS, required=True)
   source = parser.add_mutually_exclusive_group(required=True)
